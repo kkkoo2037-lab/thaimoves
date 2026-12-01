@@ -1,5 +1,4 @@
 using System;
-using System.Windows.Forms;
 using GTA;
 
 namespace ThaiCarTune
@@ -16,22 +15,10 @@ namespace ThaiCarTune
             VehicleClass.SportsClassics, VehicleClass.Sports, VehicleClass.Super
         };
 
-        bool enabled = true;
-
         public CarTune()
         {
             Tick += OnTick;
-            KeyDown += OnKeyDown;
             Interval = 0;
-        }
-
-        void OnKeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.KeyCode == Keys.F10)
-            {
-                enabled = !enabled;
-                GTA.UI.Notification.Show(enabled ? "CarTune: ON" : "CarTune: OFF");
-            }
         }
 
         static bool IsTarget(Vehicle v)
@@ -41,8 +28,6 @@ namespace ThaiCarTune
 
         void OnTick(object sender, EventArgs e)
         {
-            if (!enabled) return;
-
             Ped p = Game.Player.Character;
             if (p == null || !p.IsInVehicle()) return;
 
