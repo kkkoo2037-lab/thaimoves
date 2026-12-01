@@ -7,15 +7,24 @@ namespace ThaiCarTune
     public class CarTune : Script
     {
         // ===== ปรับค่าตรงนี้ได้ =====
-        const float TorqueMult  = 2.0f;   // แรงบิดเครื่อง (1.0 = ปกติ)
-        const float PowerMult   = 15f;    // กำลังเครื่อง (หน่วยเปอร์เซ็นต์)
-        const float LaunchBoost = 5.0f;   // แรงเร่งเสริมตอนออกตัว (m/s2) มาก = 0-100 เร็วขึ้น
-        const float LaunchFade  = 55f;    // ความเร็ว (m/s) ที่แรงเสริมหมด (55 = ~200 km/h)
-        const float GripRate    = 4.0f;   // กันท้ายสบัด/ไถล มาก = เกาะแน่น
-        const float TurnRate    = 20f;    // เลี้ยวไวเพิ่ม (องศา/วินาที) ที่หักสุด
-        const float BrakeBoost  = 6.0f;   // แรงเบรกเสริม (m/s2) มาก = หยุดเร็วขึ้น
+        // ออกตัว
+        const float LaunchBoost    = 9.0f;   // แรงเสริมออกตัว m/s2 (มาก = พุ่งเร็ว)
+        const float LaunchFadeSpd  = 35f;    // ความเร็ว m/s ที่แรงออกตัวหมด (35 = ~125 km/h)
+        const float LowSpeedTorque = 0.6f;   // แรงบิดล้อตอนออกตัว (ต่ำ = ล้อไม่ฟรี)
+        const float HighSpeedTorque= 2.5f;   // แรงบิดตอนวิ่งแล้ว (สูง = ไล่ความเร็วแรง)
+        // ความเร็วสูงสุด
+        const float TopSpeedKmh    = 350f;   // ความเร็วปลาย km/h (ตั้ง 300-400 ได้)
+        const float HighSpeedBoost = 6.0f;   // แรงเร่งช่วงความเร็วสูง m/s2
+        // คุมรถ
+        const float GripRate       = 2.0f;   // กันท้ายสบัด (มาก = เกาะแน่น)
+        const float Downforce      = 0.0004f;// ดาวน์ฟอร์ซ กันรถลอยที่ความเร็วสูง
+        // เลี้ยว
+        const float MaxYawDeg      = 70f;    // อัตราเลี้ยวสูงสุด องศา/วินาที (ความเร็วต่ำ)
+        const float MaxLatAccel    = 25f;    // แรงเลี้ยวข้างสูงสุด m/s2 (มาก = เลี้ยวไวที่ความเร็วสูง)
+        const float SteerSign      = 1f;     // ถ้ารถเลี้ยวกลับด้าน ให้เปลี่ยนเป็น -1f
+        // เบรก
+        const float BrakeBoost     = 8.0f;   // แรงเบรกเสริม m/s2 (มาก = หยุดเร็ว)
 
-        // หมวดรถที่จะจูน
         static readonly VehicleClass[] Classes =
         {
             VehicleClass.SportsClassics, VehicleClass.Sports, VehicleClass.Super
@@ -49,7 +58,6 @@ namespace ThaiCarTune
 
             bool target = IsTarget(v);
 
-            // แจ้งครั้งเดียวตอนขึ้นรถ
             if (v.Handle != lastHandle)
             {
                 lastHandle = v.Handle;
@@ -59,8 +67,14 @@ namespace ThaiCarTune
 
             if (!target) return;
 
-            v.EngineTorqueMultiplier = TorqueMult;
-            v.EnginePowerMultiplier = PowerMult;
+            Vector3 vel = v.Velocity;
+            float speed = vel.Length();
+            float fwdSpeed = Vector3.Dot(vel, v.ForwardVector);
+
+            // แรงบิดล้อ: ต่ำตอนออกตัว (ล้อไม่ฟรี) -> สูงเมื่อวิ่งแล้ว
+            float t = Clamp((speed - 6f) / 14f, 0f, 1f);
+            v.EngineTorqueMultiplier = LowSpeedTorque + (HighSpeedTorque - LowSpeedTorque) * t;
+            v.EnginePowerMultiplier = 15f;
 
             // ช่วยเฉพาะตอนล้อติดพื้น
             if (!v.IsOnAllWheels) return;
@@ -68,51 +82,55 @@ namespace ThaiCarTune
             float dt = Game.LastFrameTime;
             if (dt <= 0f || dt > 0.1f) return;
 
-            Vector3 vel = v.Velocity;
-            float speed = vel.Length();
-            float fwdSpeed = Vector3.Dot(vel, v.ForwardVector);
-
             bool accel = Game.IsControlPressed(Control.VehicleAccelerate);
             bool brake = Game.IsControlPressed(Control.VehicleBrake);
             bool handbrake = Game.IsControlPressed(Control.VehicleHandbrake);
+            float steer = Game.GetControlValueNormalized(Control.VehicleMoveLeftRight);
+            float topMs = TopSpeedKmh / 3.6f;
 
-            // 1) ออกตัวแรง (แรงเสริมลดลงเรื่อยๆ ตามความเร็ว ไม่ดันความเร็วปลายเกินไป)
+            // 1) ออกตัวพุ่ง (ดันตัวรถตรงๆ ไม่ผ่านล้อ จึงไม่ฟรี) + ไล่ความเร็วสูงถึงเป้า
             if (accel && !brake && fwdSpeed > -1f)
             {
-                float fade = Clamp(1f - speed / LaunchFade, 0f, 1f);
-                vel += v.ForwardVector * (LaunchBoost * fade * dt);
+                float launch = LaunchBoost * Clamp(1f - speed / LaunchFadeSpd, 0f, 1f);
+                float high = HighSpeedBoost * Clamp(speed / 20f, 0f, 1f)
+                                            * Clamp((topMs - speed) / 10f, 0f, 1f);
+                vel += v.ForwardVector * ((launch + high) * dt);
             }
 
-            // 2) เบรกดี (เฉพาะตอนไปข้างหน้า ไม่ไปยุ่งตอนถอยหลัง)
+            // 2) เบรกแรง (เฉพาะตอนไปข้างหน้า)
             if (brake && fwdSpeed > 2f)
             {
                 float dec = Math.Min(BrakeBoost * dt, fwdSpeed);
                 vel -= v.ForwardVector * dec;
             }
 
-            // 3) กันท้ายสบัด/ไถลข้าง (ปล่อยอิสระตอนใช้เบรกมือ เพื่อให้ยังดริฟต์ได้)
+            // 3) กันท้ายสบัด (เบาลงตอนหักเลี้ยว ปล่อยอิสระตอนใช้เบรกมือ)
             if (!handbrake && speed > 3f)
             {
                 float lateral = Vector3.Dot(vel, v.RightVector);
-                float k = Clamp(GripRate * dt, 0f, 1f);
+                float k = Clamp(GripRate * dt * (1f - 0.7f * Math.Abs(steer)), 0f, 1f);
                 vel -= v.RightVector * (lateral * k);
             }
 
-            v.Velocity = vel;
+            // 4) ดาวน์ฟอร์ซ ที่ความเร็วสูงรถไม่ลอย
+            if (speed > 25f)
+                vel -= v.UpVector * (Downforce * speed * speed * dt);
 
-            // 4) เลี้ยวไวขึ้น (หมุนตัวรถเพิ่มตามที่หักพวงมาลัย)
-            if (!handbrake && speed > 3f)
+            // 5) เลี้ยวไว: หมุนทั้งตัวรถและทิศทางวิ่งไปพร้อมกัน
+            if (!handbrake && speed > 2f && Math.Abs(steer) > 0.03f)
             {
-                float steer = Game.GetControlValueNormalized(Control.VehicleMoveLeftRight);
-                if (Math.Abs(steer) > 0.05f)
-                {
-                    float speedFactor = Clamp(speed / 10f, 0f, 1f);
-                    float dir = fwdSpeed >= 0f ? 1f : -1f;
-                    Vector3 rot = v.Rotation;
-                    rot.Z -= steer * TurnRate * speedFactor * dir * dt;
-                    v.Rotation = rot;
-                }
+                float lowSpd = Clamp(speed / 6f, 0f, 1f);
+                float omega = Math.Min(MaxYawDeg * 0.0174533f, MaxLatAccel / Math.Max(speed, 1f));
+                float dir = fwdSpeed >= 0f ? 1f : -1f;
+                float dRad = -steer * SteerSign * omega * lowSpd * dir * dt;   // บวก = หมุนซ้าย
+
+                float c = (float)Math.Cos(dRad);
+                float s = (float)Math.Sin(dRad);
+                vel = new Vector3(vel.X * c - vel.Y * s, vel.X * s + vel.Y * c, vel.Z);
+                v.Heading = v.Heading + dRad * 57.29578f;
             }
+
+            v.Velocity = vel;
         }
     }
 }
