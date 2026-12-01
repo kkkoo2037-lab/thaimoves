@@ -19,4 +19,8 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+  <ItemGroup>
+    <!-- กันไม่ให้ดึงโปรแกรมจูนแฮนดิ้ง (โปรเจกต์แยก) เข้ามาบิวรวมกับสคริปต์เกม -->
+    <Compile Remove="tools/**" />
+  </ItemGroup>
 </Project>
