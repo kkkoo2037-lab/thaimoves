@@ -1,0 +1,27 @@
+name: Build and tune handling
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  tune:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build tuner
+        run: dotnet build tools/TuneHandling -c Release
+      - name: Run tuner
+        run: dotnet run --project tools/TuneHandling -c Release --no-build -- .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: handling_tuned
+          path: handling_tuned/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TuneHandling-exe
+          path: tools/TuneHandling/bin/Release/net8.0/
